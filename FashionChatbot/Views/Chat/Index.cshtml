@@ -1,0 +1,56 @@
+@model List<FashionChatbot.Models.ChatMessage>
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StyleBot — Your Personal Fashion Assistant</title>
+    <link rel="stylesheet" href="~/css/style.css" />
+</head>
+<body>
+
+    <!-- ── Header ───────────────────────────────────────────────────── -->
+    <header class="app-header">
+        <span class="header-title">StyleBot &mdash; Your Personal Fashion Assistant</span>
+    </header>
+
+    <!-- ── Chat container ───────────────────────────────────────────── -->
+    <div class="chat-container">
+
+        <!-- Message window -->
+        <div id="chatWindow">
+
+            <!-- Server-rendered history (first bot greeting + any restored messages) -->
+            @foreach (var msg in Model)
+            {
+                <div class="message @(msg.Role == "user" ? "user-message" : "bot-message")">
+                    @msg.Content
+                </div>
+            }
+
+            <!-- Typing indicator — shown while waiting for AI response -->
+            <div id="typingIndicator" class="typing-indicator" style="display:none;">
+                StyleBot is thinking&hellip;
+            </div>
+
+        </div><!-- /#chatWindow -->
+
+        <!-- ── Input area ──────────────────────────────────────────── -->
+        <div class="input-area">
+            <input
+                type="text"
+                id="userInput"
+                placeholder="Type your answer here&hellip;"
+                autocomplete="off"
+            />
+            <button id="sendBtn">Send</button>
+        </div>
+
+    </div><!-- /.chat-container -->
+
+    <script src="~/js/chat.js"></script>
+</body>
+</html>

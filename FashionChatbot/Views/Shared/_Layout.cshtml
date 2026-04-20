@@ -1,0 +1,28 @@
+@* Views/Shared/_Layout.cshtml *@
+@* Shared layout template for all views. *@
+@*
+    Links:
+    - wwwroot/css/style.css  — chat UI styles
+    - wwwroot/js/chat.js     — Fetch-based chat logic (loaded at bottom of body)
+*@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] — FashionChatbot</title>
+    <link rel="stylesheet" href="~/css/style.css" />
+</head>
+<body>
+
+    @* TODO: Optionally add a simple header/navbar *@
+
+    <main>
+        @RenderBody()
+    </main>
+
+    <script src="~/js/chat.js"></script>
+
+</body>
+</html>
