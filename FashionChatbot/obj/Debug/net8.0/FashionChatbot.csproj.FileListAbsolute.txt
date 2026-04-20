@@ -29,3 +29,4 @@ R:\Projects\Dot Net Project\FashionChatbot\obj\Debug\net8.0\refint\FashionChatbo
 R:\Projects\Dot Net Project\FashionChatbot\obj\Debug\net8.0\FashionChatbot.pdb
 R:\Projects\Dot Net Project\FashionChatbot\obj\Debug\net8.0\FashionChatbot.genruntimeconfig.cache
 R:\Projects\Dot Net Project\FashionChatbot\obj\Debug\net8.0\ref\FashionChatbot.dll
+R:\Projects\Dot Net Project\FashionChatbot\obj\Debug\net8.0\FashionChatbot.sourcelink.json

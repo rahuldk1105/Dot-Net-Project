@@ -2,8 +2,9 @@
 // Handles all chat-related routes for the FashionChatbot application.
 //
 // Routes:
-//   GET  /  or  /chat        → Index()  — clears session, seeds first bot message, renders view
-//   POST /chat/send          → Send()   — receives user message, returns next bot reply as JSON
+//   GET  /  or  /chat          → Index()         — clears session, seeds first bot message, renders view
+//   POST /chat/send            → Send()          — receives user message, returns next bot reply as JSON
+//   POST /chat/fetchProducts   → FetchProducts() — calls Google Custom Search API, returns image + product URL
 
 using System.Text.Json;
 using FashionChatbot.Models;
@@ -14,36 +15,38 @@ namespace FashionChatbot.Controllers
 {
     public class ChatController : Controller
     {
-        // Session key used to store / retrieve the conversation history
         private const string SessionKey = "ChatHistory";
 
-        private readonly AIService             _aiService;
-        private readonly ProductService        _productService;
-        private readonly IHttpContextAccessor  _accessor;
+        private readonly AIService            _aiService;
+        private readonly ProductService       _productService;
+        private readonly IHttpContextAccessor _accessor;
+        private readonly IHttpClientFactory   _httpClientFactory;
+        private readonly IConfiguration       _config;
 
         public ChatController(
             AIService            aiService,
             ProductService       productService,
-            IHttpContextAccessor httpContextAccessor)
+            IHttpContextAccessor httpContextAccessor,
+            IHttpClientFactory   httpClientFactory,
+            IConfiguration       config)
         {
-            _aiService      = aiService;
-            _productService = productService;
-            _accessor       = httpContextAccessor;
+            _aiService         = aiService;
+            _productService    = productService;
+            _accessor          = httpContextAccessor;
+            _httpClientFactory = httpClientFactory;
+            _config            = config;
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
 
-        // Deserialise the history from session, or return an empty list if none exists yet.
         private List<ChatMessage> LoadHistory()
         {
             var json = _accessor.HttpContext!.Session.GetString(SessionKey);
             if (string.IsNullOrEmpty(json))
                 return new List<ChatMessage>();
-
             return JsonSerializer.Deserialize<List<ChatMessage>>(json) ?? new List<ChatMessage>();
         }
 
-        // Serialise and persist the history back to session.
         private void SaveHistory(List<ChatMessage> history)
         {
             var json = JsonSerializer.Serialize(history);
@@ -54,10 +57,8 @@ namespace FashionChatbot.Controllers
 
         public IActionResult Index()
         {
-            // Clear any previous conversation so every page load starts fresh
             _accessor.HttpContext!.Session.Clear();
 
-            // Seed the history with the chatbot's opening message
             var history = new List<ChatMessage>
             {
                 new ChatMessage
@@ -70,8 +71,6 @@ namespace FashionChatbot.Controllers
             };
 
             SaveHistory(history);
-
-            // Pass the history as the view model so the view can render the first message
             return View(history);
         }
 
@@ -83,13 +82,9 @@ namespace FashionChatbot.Controllers
             if (string.IsNullOrWhiteSpace(request?.UserMessage))
                 return Json(new { reply = "I didn't catch that. Could you please type your answer?" });
 
-            // Load current conversation from session
             var history = LoadHistory();
-
-            // Append the user's latest message
             history.Add(new ChatMessage { Role = "user", Content = request.UserMessage.Trim() });
 
-            // Count how many user turns have happened (determines which step we are on)
             var userCount = history.Count(m => m.Role == "user");
 
             string botReply;
@@ -116,33 +111,85 @@ namespace FashionChatbot.Controllers
                     break;
 
                 case 5:
-                    // All 5 preferences collected — call the AI for recommendations
                     var products = _productService.GetAllProducts();
                     botReply = await _aiService.GetRecommendationAsync(history, products);
                     break;
 
                 default:
-                    // Conversation is complete; guide the user to restart
                     botReply = "We've already found your picks! " +
                                "Refresh the page to start a new style session.";
                     break;
             }
 
-            // Append the bot's reply to the history
             history.Add(new ChatMessage { Role = "assistant", Content = botReply });
-
-            // Persist the updated history back to session
             SaveHistory(history);
 
             return Json(new { reply = botReply });
         }
+
+        // ── Route 3 — POST /chat/fetchProducts ───────────────────────────────
+        // Called by chat.js once per recommended product.
+        // Queries the Google Custom Search API for an image and a product page link.
+        // Returns: { imageUrl: "...", productUrl: "..." }
+        // On any failure: { imageUrl: "", productUrl: "" }
+
+        [HttpPost]
+        public async Task<IActionResult> FetchProducts([FromBody] FetchProductsRequest request)
+        {
+            var fallback = new { imageUrl = string.Empty, productUrl = string.Empty };
+
+            try
+            {
+                var apiKey = _config["GoogleSearch:ApiKey"]         ?? string.Empty;
+                var cx     = _config["GoogleSearch:SearchEngineId"] ?? string.Empty;
+                var query  = request?.SearchQuery?.Trim()           ?? string.Empty;
+
+                // Return fallback immediately if config is not filled in
+                if (string.IsNullOrEmpty(apiKey) || string.IsNullOrEmpty(cx) || string.IsNullOrEmpty(query))
+                    return Json(fallback);
+
+                var encodedQuery = Uri.EscapeDataString(query);
+                var url = "https://www.googleapis.com/customsearch/v1" +
+                          $"?key={apiKey}&cx={cx}&q={encodedQuery}&searchType=image&num=1";
+
+                var client   = _httpClientFactory.CreateClient();
+                var response = await client.GetAsync(url);
+
+                if (!response.IsSuccessStatusCode)
+                    return Json(fallback);
+
+                var json = await response.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+
+                // Guard: no results returned
+                if (!doc.RootElement.TryGetProperty("items", out var items) ||
+                    items.GetArrayLength() == 0)
+                    return Json(fallback);
+
+                var first      = items[0];
+                var imageUrl   = first.GetProperty("link").GetString()              ?? string.Empty;
+                var productUrl = first.GetProperty("image")
+                                      .GetProperty("contextLink").GetString()       ?? string.Empty;
+
+                return Json(new { imageUrl, productUrl });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[ChatController] FetchProducts failed: {ex.Message}");
+                return Json(fallback);
+            }
+        }
     }
 
-    // ── Request DTO ───────────────────────────────────────────────────────────
-    // Matches the JSON body sent by chat.js:  { "userMessage": "..." }
+    // ── Request DTOs ──────────────────────────────────────────────────────────
 
     public class SendRequest
     {
         public string UserMessage { get; set; } = string.Empty;
+    }
+
+    public class FetchProductsRequest
+    {
+        public string SearchQuery { get; set; } = string.Empty;
     }
 }

@@ -139,7 +139,20 @@ namespace FashionChatbot.Services
                     .GetProperty("text")
                     .GetString();
 
-                return replyContent ?? "I received a response but it was empty. Please try again.";
+                if (replyContent == null)
+                    return "I received a response but it was empty. Please try again.";
+
+                // Gemini sometimes wraps JSON in markdown code fences despite the instruction.
+                // Strip them so the front end receives a clean JSON string.
+                var cleaned = replyContent.Trim();
+                if (cleaned.StartsWith("```"))
+                {
+                    cleaned = System.Text.RegularExpressions.Regex.Replace(
+                                  cleaned, @"^```[a-zA-Z]*\n?", "").TrimStart();
+                    cleaned = System.Text.RegularExpressions.Regex.Replace(
+                                  cleaned, @"\n?```\s*$", "").TrimEnd();
+                }
+                return cleaned;
             }
             catch (Exception ex)
             {
